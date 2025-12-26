@@ -41,3 +41,13 @@ ACTIVE_REQUESTS = Gauge(
     'Number of active requests being processed by the gateway'
 )
 
+# Rate limiter metrics
+RATE_LIMIT_ALLOWED = Counter(
+    "rate_limit_allowed_total",
+    "Requests allowed by rate limiter"
+)
+RATE_LIMIT_BLOCKED = Counter(
+    "rate_limit_blocked_total",
+    "Requests blocked by rate limiter"
+)
+
