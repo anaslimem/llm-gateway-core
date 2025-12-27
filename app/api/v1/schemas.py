@@ -7,6 +7,7 @@ class Message(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: List[Message]
+    model: Optional[str] = None
     model_hint: Optional[str] = None
     max_tokens: Optional[int] = 512
     temperature: Optional[float] = 0.7

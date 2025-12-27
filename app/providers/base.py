@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from api.v1.schemas import ChatRequest, ChatResponse
+from app.api.v1.schemas import ChatRequest, ChatResponse
 
 class LLMProvider(ABC):
     """

@@ -1,38 +1,56 @@
 import time
-from typing import Dict
+import redis
+from app.core.config import settings
 
-class TokenBucket:
+class RedisRateLimiter:
     def __init__(self, capacity: int, refill_rate: float):
-        """
-        Capacity: Maximum number of tokens
-        Refill rate: Number of tokens added per second
-        """
         self.capacity = capacity
         self.refill_rate = refill_rate
-        self.tokens = capacity
-        self.last_refill = time.time()
-    
-    def allow_request(self) -> bool:
-        now = time.time()
-        elapsed = now - self.last_refill
-        refill = elapsed * self.refill_rate
-
-        if refill > 0:
-            self.tokens = min(self.capacity, self.tokens + refill)
-            self.last_refill = now
+        self.client = redis.from_url(settings.REDIS_URL, decode_responses=True)
         
-        if self.tokens >= 1:
-            self.tokens -= 1
-            return True
-        return False
+        # Lua script for atomic token bucket update
+        self._lua_script = """
+        local key = KEYS[1]
+        local capacity = tonumber(ARGV[1])
+        local refill_rate = tonumber(ARGV[2])
+        local now = tonumber(ARGV[3])
+        
+        local state = redis.call('HMGET', key, 'tokens', 'last_refill')
+        local tokens = tonumber(state[1]) or capacity
+        local last_refill = tonumber(state[2]) or now
+        
+        local elapsed = math.max(0, now - last_refill)
+        local refill = elapsed * refill_rate
+        tokens = math.min(capacity, tokens + refill)
+        
+        if tokens >= 1 then
+            tokens = tokens - 1
+            redis.call('HMSET', key, 'tokens', tokens, 'last_refill', now)
+            redis.call('EXPIRE', key, math.ceil(capacity / refill_rate) + 10)
+            return 1
+        else
+            return 0
+        end
+        """
+        self._script_hash = self.client.script_load(self._lua_script)
 
-class InMemoryRateLimiter:
-    def __init__(self, capacity: int, refill_rate: float):
-        self.capacity = capacity
-        self.refill_rate = refill_rate
-        self.buckets: Dict[str, TokenBucket] = {}
-    
     def allow(self, key: str) -> bool:
-        if key not in self.buckets:
-            self.buckets[key] = TokenBucket(self.capacity, self.refill_rate)
-        return self.buckets[key].allow_request()
+        try:
+            now = time.time()
+            result = self.client.evalsha(
+                self._script_hash, 
+                1, 
+                f"ratelimit:{key}", 
+                self.capacity, 
+                self.refill_rate, 
+                now
+            )
+            return bool(result)
+        except redis.exceptions.NoScriptError:
+            # Reload script if it was flushed from Redis
+            self._script_hash = self.client.script_load(self._lua_script)
+            return self.allow(key)
+        except Exception as e:
+            print(f"[RATELIMIT ERROR] key={key}: {e}")
+            # Fail open or closed? In real world usually fail open but log heavily
+            return True 

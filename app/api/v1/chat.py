@@ -1,14 +1,14 @@
 from fastapi import APIRouter, Depends, Request, HTTPException
 from .schemas import ChatRequest, ChatResponse
-from core.service import ChatService
-from core.rate_limiter import InMemoryRateLimiter
-from core.metrics import RATE_LIMIT_ALLOWED, RATE_LIMIT_BLOCKED
-from core.config import settings
+from app.core.service import ChatService
+from app.core.rate_limiter import RedisRateLimiter
+from app.core.metrics import RATE_LIMIT_ALLOWED, RATE_LIMIT_BLOCKED
+from app.core.config import settings
 
 app = APIRouter(prefix="/chat", tags=["chat"])
 
-# Initialize the rate limiter
-rate_limiter = InMemoryRateLimiter(
+# Initialize the rate limiter (Redis-backed)
+rate_limiter = RedisRateLimiter(
     capacity=settings.RATE_LIMITER_CAPACITY,
     refill_rate=settings.RATE_LIMITER_REFILL_RATE
 )
@@ -20,8 +20,18 @@ def get_client_key(request: Request) -> str:
 async def rate_limit_dependency(request: Request):
     """
     FastAPI dependency to enforce rate limiting and record metrics.
+    Also validates the API key if provided.
     """
-    key = get_client_key(request)
+    api_key = request.headers.get("X-API-Key")
+    valid_keys = [k.strip() for k in settings.API_KEYS.split(",") if k.strip()]
+    
+    if api_key not in valid_keys:
+         raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing API Key"
+        )
+
+    key = api_key or request.client.host
     if not rate_limiter.allow(key):
         RATE_LIMIT_BLOCKED.inc()
         raise HTTPException(

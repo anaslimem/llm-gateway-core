@@ -1,7 +1,7 @@
 from typing import List 
-from providers.base import LLMProvider
-from providers.gemini import GeminiProvider
-from providers.ollama import OllamaProvider
+from app.providers.base import LLMProvider
+from app.providers.gemini import GeminiProvider
+from app.providers.ollama import OllamaProvider
 
 class Router:
     """
@@ -17,9 +17,13 @@ class Router:
         """
         Routes the request to the appropriate provider.
         """
-        if request.model_hint == "fast":
+        # Prioritize explicit model selection
+        target = request.model or request.model_hint
+        
+        if target == "online" or target == "gemini" or target == "fast":
             return [self.providers["gemini"]]
-        elif request.model_hint == "local":
+        elif target == "ollama" or target == "local" or target == "secure":
             return [self.providers["ollama"]]
-        # Default
+            
+        # Default fallback
         return [self.providers["ollama"]]
