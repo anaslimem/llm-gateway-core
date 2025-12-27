@@ -12,10 +12,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 ENV PATH="/app/.venv/bin:$PATH"
 
+WORKDIR /app
 COPY . .
 
-WORKDIR /app/app
+ENV PYTHONPATH=/app
 
-ENV PYTHONPATH=/app/app
-
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
